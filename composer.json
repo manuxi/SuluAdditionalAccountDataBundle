@@ -1,6 +1,5 @@
 {
     "name": "manuxi/sulu-additional-account-data-bundle",
-    "version": "3.0.0",
     "description": "Say hello to Sulu additional account data!",
     "type": "symfony-bundle",
     "keywords": [
