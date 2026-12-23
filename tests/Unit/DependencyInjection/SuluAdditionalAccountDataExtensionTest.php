@@ -6,69 +6,56 @@ namespace Manuxi\SuluAdditionalAccountDataBundle\Tests\Unit\DependencyInjection;
 
 use Manuxi\SuluAdditionalAccountDataBundle\DependencyInjection\SuluAdditionalAccountDataExtension;
 use PHPUnit\Framework\TestCase;
+use Symfony\Bundle\FrameworkBundle\DependencyInjection\FrameworkExtension;
+use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Extension\Extension;
 
 class SuluAdditionalAccountDataExtensionTest extends TestCase
 {
-    public function testPrependKeepsTheDefaultLocaleOfTheProject(): void
+    public function testPrependKeepsTheDefaultLocaleAndTranslationsOfTheProject(): void
     {
-        $container = $this->prependWithProjectConfig(['default_locale' => 'de']);
+        $config = $this->processFrameworkConfig([
+            'default_locale' => 'de',
+            'translator' => ['paths' => ['/project/translations']],
+        ]);
 
-        $configs = $container->getExtensionConfig('framework');
-        $projectConfig = \array_pop($configs);
-
-        $this->assertSame(['default_locale' => 'de'], $projectConfig, 'the project config comes last and wins');
-
-        foreach ($configs as $config) {
-            $this->assertArrayNotHasKey('default_locale', $config, 'the bundle must not set the default locale');
-        }
+        self::assertSame('de', $config['default_locale']);
+        // later paths override earlier ones, so the project has to come after the bundle
+        self::assertCount(2, $config['translator']['paths']);
+        self::assertSame($this->bundleTranslations(), realpath($config['translator']['paths'][0]));
+        self::assertSame('/project/translations', $config['translator']['paths'][1]);
     }
 
-    public function testPrependStillAddsTheTranslations(): void
+    public function testPrependSetsNoDefaultLocale(): void
     {
-        $container = $this->prependWithProjectConfig([]);
+        $config = $this->processFrameworkConfig([]);
 
-        $paths = [];
-        foreach ($container->getExtensionConfig('framework') as $config) {
-            foreach ($config['translator']['paths'] ?? [] as $path) {
-                $paths[] = \realpath($path);
-            }
-        }
-
-        $this->assertContains(\realpath(\dirname(__DIR__, 3) . '/translations'), $paths);
+        self::assertSame('en', $config['default_locale']);
+        self::assertCount(1, $config['translator']['paths']);
+        self::assertSame($this->bundleTranslations(), realpath($config['translator']['paths'][0]));
     }
 
-    private function prependWithProjectConfig(array $projectConfig): ContainerBuilder
+    /**
+     * Merges the project config and the prepended bundle config like the kernel does.
+     */
+    private function processFrameworkConfig(array $projectConfig): array
     {
+        $framework = new FrameworkExtension();
         $container = new ContainerBuilder();
-        $container->registerExtension($this->extensionStub('framework'));
+        $container->setParameter('kernel.debug', false);
+        $container->registerExtension($framework);
         // the project's config/packages are loaded before the bundles prepend theirs
         $container->loadFromExtension('framework', $projectConfig);
 
         (new SuluAdditionalAccountDataExtension())->prepend($container);
 
-        return $container;
+        $configs = $container->getExtensionConfig('framework');
+
+        return (new Processor())->processConfiguration($framework->getConfiguration($configs, $container), $configs);
     }
 
-    private function extensionStub(string $alias): Extension
+    private function bundleTranslations(): string
     {
-        return new class($alias) extends Extension {
-            private $alias;
-
-            public function __construct(string $alias)
-            {
-                $this->alias = $alias;
-            }
-
-            public function load(array $configs, ContainerBuilder $container): void
-            {
-            }
-
-            public function getAlias(): string
-            {
-                return $this->alias;
-            }
-        };
+        return realpath(\dirname(__DIR__, 3).'/translations');
     }
 }
